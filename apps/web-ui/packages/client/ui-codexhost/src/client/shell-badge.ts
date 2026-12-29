@@ -3,6 +3,7 @@ import type { ShellBadgeSession, ShellNotificationBridge } from "./shell-notific
 
 export interface BadgeSessionStatus {
   readonly completionUnread: boolean;
+  readonly completionMuted?: boolean;
   readonly pendingInteraction: unknown;
 }
 
@@ -66,7 +67,10 @@ export function listBadgeSessions(
   const viewing = isViewingMainView(source);
   const visibleSplitPaneSessions = viewing ? source.visibleSplitPaneSessions?.() : undefined;
   for (const [sessionId, status] of source.statuses()) {
-    if (status.completionUnread || status.pendingInteraction !== undefined) {
+    if (
+      (status.completionUnread && !status.completionMuted) ||
+      status.pendingInteraction !== undefined
+    ) {
       ids.add(sessionId);
     }
     if (status.pendingInteraction !== undefined) waiting.add(sessionId);

@@ -92,6 +92,7 @@ import type { SchedulesLocaleKey } from "./schedules/locales.ts";
 import { callCodexHostPreference } from "./preferences-api.ts";
 import {
   desktopScreenshotApi,
+  groupReplyApi,
   handoffApi,
   interruptedTurnResumeApi,
   messageRewindApi,
@@ -1976,6 +1977,10 @@ export function apply(ctx: ClientContext): void {
       },
       RemoteSessionBanner,
     ),
+  );
+  ctx.effect(
+    () => ctx.remote.$on("codexhost/group-reply-settings-changed", groupReplyApi.changed),
+    "ui-codexhost: group reply notification settings",
   );
   ctx.slots.inject("settings.general.item", () =>
     ctx.slots.register(

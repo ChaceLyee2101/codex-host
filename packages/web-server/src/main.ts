@@ -978,6 +978,7 @@ const groups = new WebGroups(
     subscribe: (listener) => peerManager.onGroupChange(listener),
   },
   {
+    onRoomDeleted: notifications.forgetRoom,
     reconcileMemberInteractions: ({ hostId, threadId }) => {
       if (hostId !== undefined) {
         remoteSessions.reconcilePeerThreadInteractions(hostId, threadId);

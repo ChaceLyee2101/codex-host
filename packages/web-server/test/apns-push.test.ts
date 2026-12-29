@@ -869,6 +869,44 @@ it("blocks hostnames resolving to private IPs, protects cross-owner capacity, an
   assert.equal(otherCall?.headers.get("authorization"), null);
 });
 
+it("persists the group reply default and room exceptions through the notification stack", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "ch-group-notifications-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const roomId = "00000000-0000-4000-8000-000000000001";
+  const open = () => {
+    const stack = createWebNotificationStack({
+      data: new DataDir(root),
+      events: new EventHub(root),
+      localCredential: "local",
+      hostId: () => "local",
+      hostName: () => "Mac",
+    });
+    const rpc = new RpcRegistry();
+    stack.register(rpc);
+    t.after(() => stack.close());
+    return {
+      read: (args = {}) => rpc.dispatch("codexhost/groupReplyNotifications/get", { args }),
+      save: (args: object) => rpc.dispatch("codexhost/groupReplyNotifications/set", { args }),
+      remove: (id: string) => stack.forgetRoom(id),
+    };
+  };
+  const first = open();
+  assert.deepEqual(await first.read(), { ok: true, value: { muted: false } });
+  assert.equal((await first.save({ muted: true })).ok, true);
+  assert.equal((await first.save({ roomId, muted: false })).ok, true);
+  assert.equal((await first.save({ roomId: "invalid", muted: true })).ok, false);
+  const next = open();
+  assert.deepEqual(await next.read({ roomId }), {
+    ok: true,
+    value: { muted: true, override: false },
+  });
+  assert.equal((await next.save({ roomId, muted: null })).ok, true);
+  assert.deepEqual(await next.read({ roomId }), { ok: true, value: { muted: true } });
+  await next.save({ roomId, muted: false });
+  next.remove(roomId);
+  assert.deepEqual(await open().read({ roomId }), { ok: true, value: { muted: true } });
+});
+
 it("forwards stable eventId onto codexhost/notification EventHub emissions alongside shellStream", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "codexhost-eventid-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -877,7 +915,7 @@ it("forwards stable eventId onto codexhost/notification EventHub emissions along
   const row = host.add("thread-eventid-1", "/workspace", "EventId Forwarding");
 
   const emitted: Array<{ event: string; args: unknown[] }> = [];
-  const events = new EventHub();
+  const events = new EventHub(root);
   Object.defineProperty(events, "clientCount", { get: () => 1 });
   const originalEmit = events.emit.bind(events);
   events.emit = ((event: string, ...args: unknown[]) => {
@@ -919,6 +957,33 @@ it("forwards stable eventId onto codexhost/notification EventHub emissions along
   assert.equal(payload.title, "EventId Forwarding");
   assert.equal(payload.sessionId, row.id);
   assert.equal(payload.kind, "turn");
+
+  const rpc = new RpcRegistry();
+  stack.register(rpc);
+  const roomId = "00000000-0000-4000-8000-000000000001";
+  const saved = await rpc.dispatch("codexhost/groupReplyNotifications/set", {
+    args: { roomId, muted: true },
+  });
+  assert.equal(saved.ok, true);
+  row.turns.push({ id: "group-reply", status: "completed", items: [] });
+  const cursor = { epoch: host.epoch, sequence: ++host.sequence };
+  for (const listener of host.listeners) {
+    listener({
+      type: "group-turn-notification",
+      cursor,
+      threadId: row.id,
+      turnId: "group-reply",
+      roomId,
+      silent: false,
+    });
+  }
+  await delay(0);
+  assert.deepEqual(emitted.at(-1), { event: "codexhost/group-reply-muted", args: [row.id] });
+  assert.deepEqual(
+    emitted.filter(({ event }) => event === "codexhost/notification"),
+    [notificationEmit],
+  );
+  assert.deepEqual(publishedEventIds, [payload.eventId]);
 });
 
 it("allows TUN Fake-IP addresses only for the exact default official APNs gateway URL", async (t) => {

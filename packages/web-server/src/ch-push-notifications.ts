@@ -38,6 +38,9 @@ export function deriveNotificationEventId(
 }
 
 export interface ChPushNotificationOptions {
+  /** Resolve the preference after mapping the room into this gateway's ID space. */
+  muteGroupReplies?: (roomId: string) => boolean;
+  onMutedGroupReply?: (sessionId: string) => void;
   /** Optional iOS APNs notifier sharing the same deduplicated notifications. */
   apns?: Pick<ApnsPushNotifier, "hasActiveAlertDevices" | "notify">;
   /** Invoked when a snapshot reads a thread's current pending interaction count. */
@@ -65,6 +68,8 @@ export class ChPushNotifications {
   private readonly onNotification:
     ((message: PushMessage, meta: ChNotificationMeta) => void) | undefined;
   private readonly hasOnlineListeners: () => boolean;
+  private readonly muteGroupReplies: ChPushNotificationOptions["muteGroupReplies"];
+  private readonly onMutedGroupReply: ChPushNotificationOptions["onMutedGroupReply"];
   private readonly mapSessionId: (threadId: string) => string;
   private readonly mapRoomId: (roomId: string) => string;
   private readonly hostIdProvider: (() => string) | undefined;
@@ -88,6 +93,8 @@ export class ChPushNotifications {
     this.apns = options.apns;
     this.onInteractions = options.onInteractions;
     this.onNotification = options.onNotification;
+    this.muteGroupReplies = options.muteGroupReplies;
+    this.onMutedGroupReply = options.onMutedGroupReply;
     this.hasOnlineListeners =
       options.hasListeners ?? (options.onNotification ? () => true : () => false);
     this.mapSessionId = options.sessionId ?? ((threadId) => threadId);
@@ -142,7 +149,15 @@ export class ChPushNotifications {
         return;
       }
     } else if (event.silent) {
-      return;
+      // A silent turn can still produce an idle transition on connected clients.
+      // Only read its snapshot when an opted-in client needs the badge decision.
+      if (
+        !event.roomId ||
+        !this.onMutedGroupReply ||
+        !this.hasOnlineListeners() ||
+        !this.muteGroupReplies?.(this.mapRoomId(event.roomId))
+      )
+        return;
     }
     const generation = this.generation;
     const reading = (this.reads.get(event.threadId) ?? Promise.resolve())
@@ -267,6 +282,19 @@ export class ChPushNotifications {
       if (this.delivered.size > 512) {
         const oldest = this.delivered.values().next().value;
         if (oldest !== undefined) this.delivered.delete(oldest);
+      }
+      // Consume the delivery key even when quiet so a replay after unmuting cannot
+      // send an old reply. A private Turn on the same Thread has no target room.
+      if (
+        event.type === "group-turn-notification" &&
+        (event.silent ||
+          (message.kind === "turn" && targetRoomId && this.muteGroupReplies?.(targetRoomId)))
+      ) {
+        // A late replay must not silence a newer completion on the same Thread.
+        if (snapshot.turnsPage.data[0]?.id === event.turnId) {
+          this.onMutedGroupReply?.(sessionId);
+        }
+        continue;
       }
       const hostId = this.hostIdProvider?.().trim() || undefined;
       const hostName = this.hostNameProvider?.().trim() || undefined;

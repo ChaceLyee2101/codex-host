@@ -375,6 +375,7 @@ function unsupportedResetError(error: unknown, peer: RemoteGroupPeer | undefined
 }
 
 export interface WebGroupsOptions {
+  readonly onRoomDeleted?: (roomId: string) => void;
   readonly remoteListTimeoutMs?: number;
   readonly reconcileMemberInteractions?:
     | ((target: { readonly hostId?: string | undefined; readonly threadId: string }) => void)
@@ -386,6 +387,7 @@ export class WebGroups {
   private readonly unsubscribe: (() => void) | undefined;
   private readonly unsubscribeRemote: (() => void) | undefined;
   private readonly remoteListTimeoutMs: number;
+  private readonly onRoomDeleted: WebGroupsOptions["onRoomDeleted"];
   private readonly reconcileMemberInteractions:
     | ((target: { readonly hostId?: string | undefined; readonly threadId: string }) => void)
     | undefined;
@@ -406,6 +408,7 @@ export class WebGroups {
   ) {
     this.remoteListTimeoutMs = options?.remoteListTimeoutMs ?? REMOTE_GROUPS_LIST_TIMEOUT_MS;
     this.reconcileMemberInteractions = options?.reconcileMemberInteractions;
+    this.onRoomDeleted = options?.onRoomDeleted;
     this.unsubscribe = host.realtime?.subscribe((event) => {
       if (this.closed) return;
       if (event.type === "groups-changed") {
@@ -926,6 +929,7 @@ export class WebGroups {
         roomId: nativeRoomId,
       });
       const result = groupsDeleteResultSchema.parse(raw);
+      if (result.deleted) this.onRoomDeleted?.(parsed.roomId);
       this.visibility.delete(parsed.roomId);
       if (peer !== undefined) {
         const cached = this.remoteRoomsCache.get(peer.hostId);

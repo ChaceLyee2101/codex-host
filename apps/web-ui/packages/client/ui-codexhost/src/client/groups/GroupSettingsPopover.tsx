@@ -34,6 +34,8 @@ import {
   UiIcon,
 } from "@deepseek-ai/dsh-client-ui-primitives";
 import { SelectField } from "../SelectField.tsx";
+import { GroupReplyRoomField } from "../group-reply-notifications.tsx";
+import { hasCustomGroupRpcTransport } from "./api.ts";
 import {
   canConfigureGroupLightweightMode,
   canConfigureGroupRoomAvatar,
@@ -549,6 +551,10 @@ export function GroupSettingsContent({
                 </div>
               )}
             </div>
+          )}
+
+          {open && !hasCustomGroupRpcTransport() && (
+            <GroupReplyRoomField key={room.roomId} roomId={room.roomId} t={t} />
           )}
 
           {leaderModeActive && canConfigureGroupLightweightMode(room) && (

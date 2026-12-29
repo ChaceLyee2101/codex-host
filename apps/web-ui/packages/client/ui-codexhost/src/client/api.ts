@@ -953,6 +953,30 @@ export const accessTokenApi = {
   },
 };
 
+export interface GroupReplyPreference {
+  /** The gateway-wide default and, when set, the selected room's explicit choice. */
+  readonly muted: boolean;
+  readonly override?: boolean;
+}
+
+const replyPreferenceListeners = new Set<() => void>();
+
+export const groupReplyApi = {
+  get: (roomId?: string) =>
+    call<GroupReplyPreference>("codexhost/groupReplyNotifications/get", { roomId }),
+  set: (roomId: string | undefined, muted: boolean | null) =>
+    call<GroupReplyPreference>("codexhost/groupReplyNotifications/set", { roomId, muted }),
+  subscribe(listener: () => void) {
+    replyPreferenceListeners.add(listener);
+    return () => {
+      replyPreferenceListeners.delete(listener);
+    };
+  },
+  changed() {
+    for (const listener of replyPreferenceListeners) listener();
+  },
+};
+
 export const pushApi = {
   config: (endpoint?: string) =>
     call<{ publicKey: string; subscriptions: number; muteChildSessions: boolean }>(

@@ -51,6 +51,9 @@ declare module "@deepseek-ai/cordis" {
     /** A Harness Account snapshot was refreshed on the Host; re-read it without forcing a probe. */
     "codexhost/harness/accounts/changed"(payload?: { harnessId?: string }): void;
     "codexhost/preferences-error"(message: string): void;
+    "codexhost/group-reply-settings-changed"(): void;
+    /** Keep automatic unread state visible in the sidebar but out of system badges. */
+    "codexhost/group-reply-muted"(sessionId: string): void;
     "codexhost/notification"(message: {
       kind: "turn" | "approval" | "question" | "error" | "test";
       title: string;
@@ -93,6 +96,8 @@ export const API_REMOTE_FORWARDED_EVENTS = [
   { event: "codexhost/harness-inspection-changed", mode: "emit" },
   { event: "codexhost/harness/accounts/changed", mode: "emit" },
   { event: "codexhost/preferences-error", mode: "emit" },
+  { event: "codexhost/group-reply-settings-changed", mode: "emit" },
+  { event: "codexhost/group-reply-muted", mode: "emit" },
   { event: "codexhost/notification", mode: "emit" },
   { event: "codexhost/sidebar-browser/collab-changed", mode: "emit" },
   { event: "agent-preset/selected", mode: "emit" },

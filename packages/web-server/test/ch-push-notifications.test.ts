@@ -354,6 +354,76 @@ it("maps remote Peer notifications with remoteSessionId to avoid local threadId 
   ]);
 });
 
+it("mutes only successful room replies before Web Push, native and APNs delivery", async (t) => {
+  const roomId = randomUUID();
+  const peerId = "remote-peer:peer-42";
+  const muted = new Set([remoteGroupRoomId(peerId, roomId)]);
+  const online: string[] = [];
+  const apple: string[] = [];
+  const quiet: string[] = [];
+  const f = fixture({
+    sessionId: (id) => remoteSessionId(peerId, id),
+    roomId: (id) => remoteGroupRoomId(peerId, id),
+    muteGroupReplies: (id) => muted.has(id),
+    onMutedGroupReply: (id) => quiet.push(id),
+    onNotification: (message) => online.push(message.kind),
+    apns: {
+      hasActiveAlertDevices: true,
+      async notify(message) {
+        apple.push(message.kind);
+        return 1;
+      },
+    },
+  });
+  t.after(() => f.notifications.close());
+  const settle = (turnId: string, failed = false, silent = false) => {
+    f.emit({
+      type: "group-turn-notification",
+      cursor: { epoch: f.host.epoch, sequence: ++f.host.sequence },
+      threadId: f.row.id,
+      roomId,
+      turnId,
+      failed,
+      silent,
+    });
+  };
+  f.row.turns.push({ id: "quiet", status: "completed", items: [] });
+  settle("quiet");
+  await delay(0);
+  // A Host-silent [[NO_REPLY]] can still cause an automatic running -> idle badge.
+  f.row.turns.push({ id: "silent", status: "completed", items: [] });
+  settle("silent", false, true);
+  await delay(0);
+  assert.deepEqual(f.messages, []);
+  assert.deepEqual(online, []);
+  assert.deepEqual(apple, []);
+  const sessionId = remoteSessionId(peerId, f.row.id);
+  assert.deepEqual(quiet, [sessionId, sessionId]);
+
+  // Even when a peer snapshot no longer contains the failed turn, the event
+  // still identifies a failure. A direct reply on this same Thread also alerts.
+  settle("failed", true);
+  await delay(0);
+  f.row.turns.push({ id: "private", status: "completed", items: [] });
+  f.host.changed(f.row.id, "turn/completed");
+  await delay(0);
+  // A delayed settlement for an older turn must not quiet the private reply.
+  settle("old-quiet");
+  await delay(0);
+  assert.deepEqual(quiet, [sessionId, sessionId]);
+  muted.clear();
+  settle("quiet");
+  settle("unmuted");
+  await delay(0);
+  assert.deepEqual(
+    f.messages.map((item) => item.kind),
+    ["error", "turn", "turn"],
+  );
+  assert.equal(f.messages[1]?.roomId, undefined);
+  assert.deepEqual(online, ["error", "turn", "turn"]);
+  assert.deepEqual(apple, online);
+});
+
 it("routes group-originated completions to roomId, suppresses silent [[NO_REPLY]], and maps remote rooms", async (t) => {
   const online: PushMessage[] = [];
   const hostId = "remote-peer:peer-42";

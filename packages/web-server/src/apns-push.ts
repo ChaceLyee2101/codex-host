@@ -14,6 +14,7 @@ import type { ChHostClient } from "./ch-host-client.ts";
 import type { AccessTokenStore } from "./access-tokens.ts";
 import { ChPushNotifications, type ChNotificationMeta } from "./ch-push-notifications.ts";
 import { ShellNotificationStream } from "./shell-notification-stream.ts";
+import { GroupReplyNotifications } from "./group-reply-notifications.ts";
 import { remoteGroupRoomId } from "./groups.ts";
 import { PushNotifier, type PushMessage } from "./push.ts";
 import { relayIdentity } from "./remote-relay/identity.ts";
@@ -820,6 +821,7 @@ export interface WebNotificationStack {
   readonly apns: ApnsPushNotifier;
   readonly liveActivity: ApnsLiveActivityTracker | undefined;
   readonly shellStream: ShellNotificationStream;
+  forgetRoom(roomId: string): void;
   watchPeer(hostId: string, realtime: NonNullable<ChHostClient["realtime"]>): { close(): void };
   register(rpc: RpcRegistry): void;
   close(): void;
@@ -903,14 +905,20 @@ export function createWebNotificationStack(options: {
   };
   const hasListeners = (): boolean => events.clientCount > 0 || shellStream.hasDemand;
   const liveActivity = realtime ? new ApnsLiveActivityTracker(realtime, apns) : undefined;
+  const replies = new GroupReplyNotifications(data, events);
+  const delivery = {
+    apns,
+    hostId,
+    hostName,
+    onNotification,
+    hasListeners,
+    muteGroupReplies: (roomId: string) => replies.muted(roomId),
+    onMutedGroupReply: (sessionId: string) => events.emit("codexhost/group-reply-muted", sessionId),
+  };
   const localNotifications = realtime
     ? new ChPushNotifications(realtime, push, {
-        apns,
-        hostId,
-        hostName,
+        ...delivery,
         onInteractions: (update) => liveActivity?.syncInteractions(update),
-        onNotification,
-        hasListeners,
       })
     : undefined;
   return {
@@ -918,17 +926,15 @@ export function createWebNotificationStack(options: {
     apns,
     liveActivity,
     shellStream,
+    forgetRoom: (roomId) => replies.forgetRoom(roomId),
     watchPeer: (peerHostId, peerRealtime) =>
       new ChPushNotifications(peerRealtime, push, {
-        apns,
-        hostId,
-        hostName,
-        onNotification,
-        hasListeners,
+        ...delivery,
         sessionId: (threadId) => remoteSessionId(peerHostId, threadId),
         roomId: (roomId) => remoteGroupRoomId(peerHostId, roomId),
       }),
     register: (rpc) => {
+      replies.register(rpc);
       push.register(rpc);
       apns.register(rpc);
     },

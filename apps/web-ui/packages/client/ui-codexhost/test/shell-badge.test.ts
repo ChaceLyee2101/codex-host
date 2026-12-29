@@ -84,6 +84,17 @@ describe("listBadgeSessions", () => {
     expect(listBadgeSessions(source, new Set(["notified", "all"]))).toHaveLength(4);
   });
 
+  it("excludes a quiet group completion but still badges a pending request", () => {
+    const { source, sessions, statuses } = fixture();
+    sessions.set("member", background);
+    statuses.set("member", { ...unread, completionMuted: true });
+    expect(listBadgeSessions(source, new Set())).toEqual([]);
+    statuses.set("member", { ...pending, completionUnread: true, completionMuted: true });
+    expect(listBadgeSessions(source, new Set())).toMatchObject([
+      { sessionId: "member", waiting: true },
+    ]);
+  });
+
   it("excludes archived, blank, missing and foreground sessions", () => {
     const { source, sessions, statuses, archived, window, coverage, visibleSplitPanes } = fixture();
     const ids = ["included", "archived", "blank", "missing", "viewing", "split"];

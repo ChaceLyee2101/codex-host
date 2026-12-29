@@ -42,6 +42,7 @@ import {
   type ShellNotificationSoundConfig,
   type ShellNotificationSoundPreset,
 } from "./shell-notifications.ts";
+import { GroupReplyDefaultRow } from "./group-reply-notifications.tsx";
 import css from "./NotificationsRow.module.css";
 
 export type NotificationsRowProps = PropsRuntime<"settings.general.item"> &
@@ -74,6 +75,15 @@ function isMediaSoundPreset(
  * @returns the row.
  */
 export function NotificationsRow(props: NotificationsRowProps): ReactNode {
+  return (
+    <>
+      <DeviceNotificationsRow {...props} />
+      <GroupReplyDefaultRow t={props.t} />
+    </>
+  );
+}
+
+function DeviceNotificationsRow(props: NotificationsRowProps): ReactNode {
   const mobile = getMobileNotificationsBridge();
   const android = getAndroidNotificationPort();
   if (!mobile && !android) return <StandardNotificationsRow {...props} />;

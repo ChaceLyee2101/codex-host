@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  computeMobileForegroundState,
   startMobileNotificationsBridge,
   type MobileConnectionState,
   type MobileForegroundSource,
@@ -355,6 +356,18 @@ describe("startMobileNotificationsBridge", () => {
       subtitle: "运行中",
       sessionId: "sess-2",
     });
+
+    const quietStatus = { running: false, completionUnread: true, completionMuted: true };
+    const quietCount = (pendingInteraction: unknown) =>
+      computeMobileForegroundState(
+        {
+          ...foregroundSource,
+          statuses: () => [["sess-2", { ...quietStatus, pendingInteraction }] as const],
+        },
+        true,
+      ).state.unreadCount;
+    expect(quietCount(undefined)).toBe(0);
+    expect(quietCount({ id: 1 })).toBe(1);
 
     // Burst change: sess-2 requests approval -> throttled until 250ms elapses
     statuses = new Map([

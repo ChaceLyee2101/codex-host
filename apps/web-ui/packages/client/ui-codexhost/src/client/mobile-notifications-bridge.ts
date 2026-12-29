@@ -24,6 +24,7 @@ export interface MobileSessionStatusEntry {
   readonly running: boolean | undefined;
   readonly pendingInteraction: unknown;
   readonly completionUnread: boolean;
+  readonly completionMuted?: boolean;
 }
 
 export interface MobileSessionSummary {
@@ -127,7 +128,7 @@ export function computeMobileForegroundState(
     const status = statusMap.get(sessionId);
     const isRunning = (status?.running ?? summary.running) === true;
     const hasPending = status?.pendingInteraction !== undefined;
-    const isUnread = status?.completionUnread === true || hasPending;
+    const isUnread = (status?.completionUnread === true && !status.completionMuted) || hasPending;
 
     if (isUnread && sessionId !== activeSessionId) {
       unreadCount += 1;

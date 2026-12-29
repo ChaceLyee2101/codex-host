@@ -62,6 +62,8 @@ export interface SessionStatus {
   readonly pendingInteraction: SessionPendingInteraction | undefined;
   /** Whether a background completion or manual unread mark still needs acknowledgement. */
   readonly completionUnread: boolean;
+  /** This automatic completion is unread, but does not request a system badge. */
+  readonly completionMuted?: boolean;
 }
 
 /** Current UI status indexed by Session identity. */
@@ -283,6 +285,7 @@ export class UiSession extends Service {
   private pendingSnapshot: ReadonlyMap<SessionId, SessionPendingInteractionBase> = new Map();
   private readonly running = new Map<SessionId, boolean>();
   private readonly completionUnread = new Map<SessionId, CompletionUnreadKind>();
+  private readonly mutedCompletions = new Set<SessionId>();
   private readonly mainViewCoverages = new Set<() => boolean>();
   private readonly completionsReadListeners = new Set<(sessionIds: readonly SessionId[]) => void>();
   private readonly mainSessionVisibleListeners = new Set<
@@ -334,6 +337,14 @@ export class UiSession extends Service {
       const disposeRemoteStatus = ctx.remote.$on("api-session/status", (sessionId, running) => {
         this.observeRunning(sessionId, running);
       });
+      // The notification and the running-to-idle event can arrive in either order.
+      const disposeMuted = ctx.remote.$on("codexhost/group-reply-muted", (rawId: string) => {
+        const id = rawId as SessionId;
+        const unread = this.completionUnread.get(id) === "automatic";
+        if (!unread && !this.running.get(id)) return;
+        this.mutedCompletions.add(id);
+        if (unread) this.publishStatus();
+      });
       this.publishMain();
       this.reconcileStatus();
       return () => {
@@ -341,6 +352,7 @@ export class UiSession extends Service {
         disposeList();
         disposeStatus();
         disposeRemoteStatus();
+        disposeMuted();
         this.disposeMainRetain();
         this.mainViewCoverages.clear();
         this.completionsReadListeners.clear();
@@ -438,9 +450,9 @@ export class UiSession extends Service {
       this.completionUnread.get(sessionId) === "manual"
     )
       return;
-    const wasUnread = this.completionUnread.has(sessionId);
+    this.mutedCompletions.delete(sessionId);
     this.completionUnread.set(sessionId, "manual");
-    if (!wasUnread) this.publishStatus();
+    this.publishStatus();
   }
 
   /**
@@ -649,6 +661,7 @@ export class UiSession extends Service {
     const list = this.sessions.list.getSnapshot();
     const beforeBaseline = list.phase === "pending";
     this.running.set(sessionId, running);
+    if (running && previous !== true) this.mutedCompletions.delete(sessionId);
     if (this.isMainViewed(sessionId)) {
       this.completionUnread.delete(sessionId);
     } else if (running) {
@@ -680,6 +693,7 @@ export class UiSession extends Service {
         if (present.has(id)) continue;
         this.running.delete(id);
         this.completionUnread.delete(id);
+        this.mutedCompletions.delete(id);
       }
     }
     this.publishStatus();
@@ -746,6 +760,9 @@ export class UiSession extends Service {
         running: this.running.get(id),
         pendingInteraction: this.pendingSnapshot.get(id),
         completionUnread: this.completionUnread.has(id),
+        ...(this.completionUnread.get(id) === "automatic" && this.mutedCompletions.has(id)
+          ? { completionMuted: true }
+          : {}),
       });
     }
     if (sameSessionStatus(this.statusSnapshot, next)) return;
@@ -918,7 +935,8 @@ function sameSessionStatus(left: SessionStatusSnapshot, right: SessionStatusSnap
       candidate === undefined ||
       candidate.running !== status.running ||
       candidate.pendingInteraction !== status.pendingInteraction ||
-      candidate.completionUnread !== status.completionUnread
+      candidate.completionUnread !== status.completionUnread ||
+      candidate.completionMuted !== status.completionMuted
     )
       return false;
   }

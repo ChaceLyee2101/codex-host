@@ -74,6 +74,36 @@ it("clears the running indicator on disconnect without treating it as completion
   expect(status()).toMatchObject({ running: false, completionUnread: true });
 });
 
+it("keeps muted replies unread without muting manual marks or a later private turn", () => {
+  const id = SessionId("group-member");
+  const list = createSnapshotStore(listState([summary(id, { running: true })]));
+  const ctx = new Context();
+  let muted: ((id: SessionId) => void) | undefined;
+  ctx.provide("remote", {
+    $on(event: string, listener: (id: SessionId) => void) {
+      if (event === "codexhost/group-reply-muted") muted = listener;
+      return () => {};
+    },
+  } as Context["remote"]);
+  const ui = new UiSession(ctx, { list } as ISessions);
+  const status = () => ui.sessionStatus.getSnapshot().get(id);
+  const running = (value: boolean) => list.set(listState([summary(id, { running: value })]));
+  muted?.(id);
+  running(false);
+  expect(status()).toMatchObject({ completionUnread: true, completionMuted: true });
+  ui.markCompletionUnread(id);
+  expect(status()?.completionMuted).not.toBe(true);
+  running(true);
+  running(false);
+  expect(status()?.completionMuted).not.toBe(true);
+  muted?.(id);
+  expect(status()?.completionMuted).toBe(true);
+  running(true);
+  running(false);
+  expect(status()?.completionUnread).toBe(true);
+  expect(status()?.completionMuted).not.toBe(true);
+});
+
 it("does not leave completionUnread set when api-session/status(id, false) races with selecting mainView", () => {
   const id = SessionId("race-session");
   let emitRemoteStatus: ((sessionId: SessionId, running: boolean) => void) | undefined;
